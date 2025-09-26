@@ -53,19 +53,19 @@ stages:
     - script: |
         export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
         export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
-        python - << 'PY'
-import mlflow
-from mlflow.tracking import MlflowClient
-mlflow.set_registry_uri("databricks-uc")
-name = "$(REG_MODEL_NAME)"
-c = MlflowClient()
-vers = c.search_model_versions(f"name='{name}'")
-if not vers:
-    raise SystemExit(f"No versions found for model: {name}")
-latest = max(vers, key=lambda m: int(m.version))
-print(f"Latest version: {latest.version}")
-print(f"##vso[task.setvariable variable=MODEL_VERSION]{latest.version}")
-PY
+        python -c "
+        import mlflow
+        from mlflow.tracking import MlflowClient
+        mlflow.set_registry_uri('databricks-uc')
+        name = '$(REG_MODEL_NAME)'
+        c = MlflowClient()
+        vers = c.search_model_versions(f'name={name}')
+        if not vers:
+            raise SystemExit(f'No versions found for model: {name}')
+        latest = max(vers, key=lambda m: int(m.version))
+        print(f'Latest version: {latest.version}')
+        print(f'##vso[task.setvariable variable=MODEL_VERSION]{latest.version}')
+        "
       displayName: Capture latest model version
 
     # Aggiorna l'endpoint a quella versione
