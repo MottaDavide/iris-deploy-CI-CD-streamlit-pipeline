@@ -2,38 +2,63 @@
 bundle:
   name: iris-e2e
 
-# Specifica quali file includere nel bundle
-include:
-  - "src/**"
-  - "requirements.txt"
-  - "resources/**"
+# Sincronizza il codice/progetti nel Workspace (NON usare 'include' per file non-YAML)
+sync:
+  include:
+    - src/**            # <--- i tuoi script, es. src/training/train.py
+    - notebooks/**      # se hai notebook
+  exclude:
+    - "**/__pycache__/**"
+    - "**/*.egg-info/**"
+    - ".venv/**"
 
+# Risorse del bundle (mappa, non lista)
+resources:
+  jobs:
+    train-iris:
+      name: ${bundle.name}-train
+      tasks:
+        - task_key: train
+          # Scegli un tipo task compatibile con il tuo progetto:
+          spark_python_task:
+            python_file: "src/training/train.py"   # <--- file reale nel repo
+            parameters:
+              - "--env"
+              - "${var.env}"
+          job_cluster_key: single-node
+      job_clusters:
+        - job_cluster_key: single-node
+          new_cluster:
+            spark_version: "14.3.x-scala2.12"      # aggiorna alla tua runtime
+            node_type_id: "i3.xlarge"              # aggiorna al tuo cloud/account
+            num_workers: 0                         # single node
+            spark_conf:
+              "spark.master": "local[*]"
+
+# Variabili semplici (opzionali)
 variables:
-  registered_model_name:
-    default: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
-  model_version:
-    default: "1"   # la aggiorneremo dalla pipeline dopo il training
-  mlflow_experiment:
-    default: "/My_First_MLOps_Experiment"
+  env:
+    default: "dev"
 
+# Target di deploy. 'resources' qui deve essere una MAPPA (override), non una sequenza.
 targets:
   dev:
     default: true
     workspace:
-      host: https://adb-1673415258906895.15.azuredatabricks.net
-    resources:
-      - ./resources/jobs.yml
-      - ./resources/serving.yml
+      host: ${env.DATABRICKS_HOST}                 # es. https://adb-xxx.azuredatabricks.net
+      root_path: "/Users/${env.DATABRICKS_USER}/${bundle.name}/dev"
+    run_as:
+      user_name: ${env.DATABRICKS_USER}
     variables:
-      registered_model_name: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
-      model_version: "1"
+      env: "dev"
+    resources: {}                                  # opzionale, lascia mappa vuota se nessun override
 
   prod:
     workspace:
-      host: https://adb-1673415258906895.15.azuredatabricks.net
-    resources:
-      - ./resources/jobs.yml
-      - ./resources/serving.yml
+      host: ${env.DATABRICKS_HOST_PROD}
+      root_path: "/Users/${env.DATABRICKS_USER}/${bundle.name}/prod"
+    run_as:
+      user_name: ${env.DATABRICKS_USER}
     variables:
-      registered_model_name: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
-      model_version: "1"
+      env: "prod"
+    resources: {}
