@@ -40,46 +40,55 @@ stages:
         databricks --version
       displayName: Install Databricks CLI
 
+    # Usa PAT via environment variables (niente OIDC, niente account-id)
     - bash: |
-        databricks auth login \
-          --host $(DATABRICKS_HOST_DEV) \
-          --oidc \
-          --account-id $(DATABRICKS_ACCOUNT_ID)
-      displayName: Databricks OIDC login (DEV)
+        export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
+        export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
+        databricks bundle validate -t dev
+        databricks bundle deploy -t dev
+        databricks bundle run train_job -t dev
+      displayName: Deploy + train (DEV) with PAT
 
+    # Leggi l'ultima model version registrata e impostala sull'endpoint
     - bash: |
-        # Deploy bundle (jobs + serving)
-        databricks bundle validate -t $(BUNDLE_TARGET_DEV)
-        databricks bundle deploy -t $(BUNDLE_TARGET_DEV)
-      displayName: Deploy bundle (DEV)
-
-    - bash: |
-        # Esegui training -> registra nuova versione nel Registry
-        databricks bundle run train_job -t $(BUNDLE_TARGET_DEV)
-      displayName: Run training job (DEV)
-
-    - bash: |
-        # Trova l'ULTIMA versione del modello registrato
+        export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
+        export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
         python - << 'PY'
 import os, mlflow
 mlflow.set_registry_uri("databricks-uc")
 from mlflow.tracking import MlflowClient
-client = MlflowClient()
-name = os.getenv("REG_MODEL_NAME")
-versions = client.search_model_versions(f"name='{name}'")
-latest = max(versions, key=lambda m: int(m.version))
+name = "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
+c = MlflowClient()
+vers = c.search_model_versions(f"name='{name}'")
+latest = max(vers, key=lambda m: int(m.version))
 print(f"##vso[task.setvariable variable=MODEL_VERSION;isOutput=true]{latest.version}")
 PY
       name: setver
-      env:
-        REG_MODEL_NAME: $(REG_MODEL_NAME)
       displayName: Capture latest model version
 
     - bash: |
-        echo "Will serve model version: $(setver.MODEL_VERSION)"
-        # Aggiorna variabile di bundle e ridistribuisci l'endpoint con la nuova versione
-        databricks bundle deploy -t $(BUNDLE_TARGET_DEV) --var "model_version=$(setver.MODEL_VERSION)"
+        export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
+        export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
+        databricks bundle deploy -t dev --var "model_version=$(setver.MODEL_VERSION)"
       displayName: Update serving endpoint to latest version (DEV)
+
+# ---- Deploy in PROD (quando pronto) ----
+- stage: DeployProd
+  dependsOn: ApproveToProd
+  condition: succeeded()
+  jobs:
+  - job: deploy_prod
+    steps:
+    - checkout: self
+    - bash: |
+        curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | bash
+      displayName: Install Databricks CLI
+    - bash: |
+        export DATABRICKS_HOST="$(DATABRICKS_HOST_PROD)"
+        export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_PROD)"
+        databricks bundle validate -t prod
+        databricks bundle deploy -t prod --var "model_version=$(setver.MODEL_VERSION)"
+      displayName: Deploy bundle (PROD) with PAT
 
 # ---- (Opzionale) Approvazione manuale prima di PROD ----
 - stage: ApproveToProd
