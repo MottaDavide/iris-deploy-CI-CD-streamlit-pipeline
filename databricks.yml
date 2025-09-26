@@ -2,6 +2,12 @@
 bundle:
   name: iris-e2e
 
+# Specifica quali file includere nel bundle
+include:
+  - "src/**"
+  - "requirements.txt"
+  - "resources/**"
+
 variables:
   registered_model_name:
     default: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
@@ -20,6 +26,7 @@ targets:
       - ./resources/serving.yml
     variables:
       registered_model_name: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
+      model_version: "1"
 
   prod:
     workspace:
@@ -29,3 +36,4 @@ targets:
       - ./resources/serving.yml
     variables:
       registered_model_name: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
+      model_version: "1"
