@@ -2,60 +2,51 @@
 bundle:
   name: iris-e2e
 
-# Sincronizza il codice/progetti nel Workspace (NON usare 'include' per file non-YAML)
 sync:
   include:
-    - src/**            # <--- i tuoi script, es. src/training/train.py
-    - notebooks/**      # se hai notebook
+    - src/**
+    - notebooks/**
   exclude:
     - "**/__pycache__/**"
-    - "**/*.egg-info/**"
     - ".venv/**"
 
-# Risorse del bundle (mappa, non lista)
 resources:
   jobs:
     train-iris:
       name: ${bundle.name}-train
       tasks:
         - task_key: train
-          # Scegli un tipo task compatibile con il tuo progetto:
           spark_python_task:
-            python_file: "src/training/train.py"   # <--- file reale nel repo
-            parameters:
-              - "--env"
-              - "${var.env}"
+            python_file: "src/training/train.py"
+            parameters: ["--env", "${var.env}"]
           job_cluster_key: single-node
       job_clusters:
         - job_cluster_key: single-node
           new_cluster:
-            spark_version: "14.3.x-scala2.12"      # aggiorna alla tua runtime
-            node_type_id: "i3.xlarge"              # aggiorna al tuo cloud/account
-            num_workers: 0                         # single node
+            spark_version: "14.3.x-scala2.12"
+            node_type_id: "i3.xlarge"
+            num_workers: 0
             spark_conf:
               "spark.master": "local[*]"
 
-# Variabili semplici (opzionali)
 variables:
   env:
     default: "dev"
 
-# Target di deploy. 'resources' qui deve essere una MAPPA (override), non una sequenza.
 targets:
   dev:
     default: true
+    # ⛔️ NIENTE 'host' QUI
     workspace:
-      host: ${env.DATABRICKS_HOST}                 # es. https://adb-xxx.azuredatabricks.net
       root_path: "/Users/${env.DATABRICKS_USER}/${bundle.name}/dev"
     run_as:
       user_name: ${env.DATABRICKS_USER}
     variables:
       env: "dev"
-    resources: {}                                  # opzionale, lascia mappa vuota se nessun override
+    resources: {}
 
   prod:
     workspace:
-      host: ${env.DATABRICKS_HOST_PROD}
       root_path: "/Users/${env.DATABRICKS_USER}/${bundle.name}/prod"
     run_as:
       user_name: ${env.DATABRICKS_USER}
