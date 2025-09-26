@@ -1,0 +1,35 @@
+# databricks.yml
+bundle:
+  name: iris-e2e
+
+variables:
+  registered_model_name:
+    default: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
+  model_version:
+    default: "1"   # la aggiorneremo dalla pipeline dopo il training
+  mlflow_experiment:
+    default: "/My_First_MLOps_Experiment"
+
+targets:
+  dev:
+    default: true
+    workspace:
+      host: https://<DEV-WORKSPACE-HOST>
+    run_as:
+      service_principal_name: <SPN-DEV-APP-ID>
+    resources:
+      - ./resources/jobs.yml
+      - ./resources/serving.yml
+    variables:
+      registered_model_name: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
+
+  prod:
+    workspace:
+      host: https://<PROD-WORKSPACE-HOST>
+    run_as:
+      service_principal_name: <SPN-PROD-APP-ID>
+    resources:
+      - ./resources/jobs.yml
+      - ./resources/serving.yml
+    variables:
+      registered_model_name: "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"

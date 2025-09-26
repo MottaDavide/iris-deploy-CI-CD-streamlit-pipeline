@@ -1,0 +1,19 @@
+# resources/serving.yml
+resources:
+  registered_models:
+    iris_model:
+      name: ${var.registered_model_name}
+
+  serving_endpoints:
+    iris_endpoint:
+      name: iris-prediction-api
+      config:
+        served_entities:
+          - entity_name: ${resources.registered_models.iris_model.name}
+            entity_version: ${var.model_version}
+            workload_size: Small
+            scale_to_zero_enabled: true
+        traffic_config:
+          routes:
+            - served_model_name: default
+              traffic_percentage: 100

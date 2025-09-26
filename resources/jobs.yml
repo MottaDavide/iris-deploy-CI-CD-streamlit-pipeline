@@ -1,0 +1,24 @@
+# resources/jobs.yml
+resources:
+  jobs:
+    train_job:
+      name: iris-train-register
+      tasks:
+        - task_key: train
+          spark_python_task:
+            python_file: src/training/train_iris.py
+            parameters: []
+          job_cluster_key: jc
+          environment_key: py
+      job_clusters:
+        - job_cluster_key: jc
+          new_cluster:
+            spark_version: 14.3.x-scala2.12
+            node_type_id: i3.xlarge
+            num_workers: 1
+      environments:
+        - environment_key: py
+          environment:
+            python:
+              package_spec:
+                pip_requirements_file: requirements.txt
