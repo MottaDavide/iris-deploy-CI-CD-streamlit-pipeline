@@ -4,16 +4,18 @@ resources:
     iris_model:
       name: ${var.registered_model_name}
 
-  serving_endpoints:
+  model_serving_endpoints:
     iris_endpoint:
-      name: iris-prediction-api
+      name: iris-prediction-api-${bundle.target}
       config:
         served_entities:
-          - entity_name: ${resources.registered_models.iris_model.name}
+          - entity_name: ${var.registered_model_name}
             entity_version: ${var.model_version}
             workload_size: Small
             scale_to_zero_enabled: true
+            environment_vars:
+              DATABRICKS_TOKEN: "{{secrets/scope/token}}"  # se necessario
         traffic_config:
           routes:
-            - served_model_name: default
+            - served_model_name: ${var.registered_model_name}-${var.model_version}
               traffic_percentage: 100
