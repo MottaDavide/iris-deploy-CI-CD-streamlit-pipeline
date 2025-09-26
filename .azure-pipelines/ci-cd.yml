@@ -9,7 +9,6 @@ pool:
 variables:
   PYTHON_VERSION: '3.11'
   BUNDLE_TARGET_DEV: 'dev'
-  BUNDLE_TARGET_PROD: 'prod'
   REG_MODEL_NAME: 'sbx-supplychain.default.My_Iris_Logistic_Regression_Model'
 
 stages:
@@ -19,7 +18,8 @@ stages:
   - job: unit_tests
     steps:
     - task: UsePythonVersion@0
-      inputs: { versionSpec: '$(PYTHON_VERSION)' }
+      inputs:
+        versionSpec: '$(PYTHON_VERSION)'
     - checkout: self
     - script: |
         python -m pip install -U pip
@@ -27,7 +27,7 @@ stages:
         pytest -q
       displayName: Run unit tests
 
-# ---- Deploy & Train in DEV ----
+# ---- Deploy & Train in DEV (PAT) ----
 - stage: DeployDev
   dependsOn: CI
   jobs:
@@ -35,95 +35,43 @@ stages:
     steps:
     - checkout: self
 
-    - bash: |
+    - script: |
         curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | bash
         databricks --version
       displayName: Install Databricks CLI
 
-    # Usa PAT via environment variables (niente OIDC, niente account-id)
-    - bash: |
+    # Deploy bundle + train usando PAT
+    - script: |
         export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
         export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
-        databricks bundle validate -t dev
-        databricks bundle deploy -t dev
-        databricks bundle run train_job -t dev
-      displayName: Deploy + train (DEV) with PAT
+        databricks bundle validate -t $(BUNDLE_TARGET_DEV)
+        databricks bundle deploy -t $(BUNDLE_TARGET_DEV)
+        databricks bundle run train_job -t $(BUNDLE_TARGET_DEV)
+      displayName: Deploy bundle & run training (DEV, PAT)
 
-    # Leggi l'ultima model version registrata e impostala sull'endpoint
-    - bash: |
+    # Cattura l'ultima versione del modello registrata (setta MODEL_VERSION)
+    - script: |
         export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
         export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
         python - << 'PY'
-import os, mlflow
-mlflow.set_registry_uri("databricks-uc")
+import mlflow
 from mlflow.tracking import MlflowClient
-name = "sbx-supplychain.default.My_Iris_Logistic_Regression_Model"
+mlflow.set_registry_uri("databricks-uc")
+name = "$(REG_MODEL_NAME)"
 c = MlflowClient()
 vers = c.search_model_versions(f"name='{name}'")
+if not vers:
+    raise SystemExit(f"No versions found for model: {name}")
 latest = max(vers, key=lambda m: int(m.version))
-print(f"##vso[task.setvariable variable=MODEL_VERSION;isOutput=true]{latest.version}")
+print(f"Latest version: {latest.version}")
+print(f"##vso[task.setvariable variable=MODEL_VERSION]{latest.version}")
 PY
-      name: setver
       displayName: Capture latest model version
 
-    - bash: |
+    # Aggiorna l'endpoint a quella versione
+    - script: |
         export DATABRICKS_HOST="$(DATABRICKS_HOST_DEV)"
         export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_DEV)"
-        databricks bundle deploy -t dev --var "model_version=$(setver.MODEL_VERSION)"
+        echo "Serving model version: $(MODEL_VERSION)"
+        databricks bundle deploy -t $(BUNDLE_TARGET_DEV) --var "model_version=$(MODEL_VERSION)"
       displayName: Update serving endpoint to latest version (DEV)
-
-# ---- Deploy in PROD (quando pronto) ----
-- stage: DeployProd
-  dependsOn: ApproveToProd
-  condition: succeeded()
-  jobs:
-  - job: deploy_prod
-    steps:
-    - checkout: self
-    - bash: |
-        curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | bash
-      displayName: Install Databricks CLI
-    - bash: |
-        export DATABRICKS_HOST="$(DATABRICKS_HOST_PROD)"
-        export DATABRICKS_TOKEN="$(DATABRICKS_TOKEN_PROD)"
-        databricks bundle validate -t prod
-        databricks bundle deploy -t prod --var "model_version=$(setver.MODEL_VERSION)"
-      displayName: Deploy bundle (PROD) with PAT
-
-# ---- (Opzionale) Approvazione manuale prima di PROD ----
-- stage: ApproveToProd
-  dependsOn: DeployDev
-  jobs:
-  - job: wait_for_approval
-    pool: server
-    steps:
-    - task: ManualValidation@0
-      inputs:
-        instructions: 'Verifica metriche in MLflow e lo stato dell’endpoint DEV. Approva per PROD.'
-        onTimeout: 'reject'
-        timeout: '2d'
-
-# ---- Deploy in PROD ----
-- stage: DeployProd
-  dependsOn: ApproveToProd
-  condition: succeeded()
-  jobs:
-  - job: deploy_prod
-    steps:
-    - checkout: self
-    - bash: |
-        curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | bash
-      displayName: Install Databricks CLI
-
-    - bash: |
-        databricks auth login \
-          --host $(DATABRICKS_HOST_PROD) \
-          --oidc \
-          --account-id $(DATABRICKS_ACCOUNT_ID)
-      displayName: Databricks OIDC login (PROD)
-
-    - bash: |
-        databricks bundle validate -t $(BUNDLE_TARGET_PROD)
-        # Usa la stessa MODEL_VERSION promossa in DEV
-        databricks bundle deploy -t $(BUNDLE_TARGET_PROD) --var "model_version=$(setver.MODEL_VERSION)"
-      displayName: Deploy bundle (PROD) with pinned model version
